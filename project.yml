@@ -1,0 +1,69 @@
+name: CamGuideLUT
+options:
+  bundleIdPrefix: com.personal
+  deploymentTarget:
+    iOS: "16.0"
+  xcodeVersion: "15.0"
+  generateEmptyDirectories: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+
+targets:
+  CamGuideLUT:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Resources
+    info:
+      path: Config/GeneratedInfo.plist
+      properties:
+        CFBundleDisplayName: "CamGuide LUT"
+        UILaunchScreen: {}
+        UIStatusBarHidden: true
+        UIViewControllerBasedStatusBarAppearance: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSCameraUsageDescription: "Ứng dụng cần quyền Camera để hiển thị khung bố cục, căn góc độ và xem màu LUT trực tiếp."
+        NSPhotoLibraryAddUsageDescription: "Ứng dụng cần quyền lưu ảnh đã chụp vào thư viện Ảnh trên iPhone của anh."
+        NSPhotoLibraryUsageDescription: "Ứng dụng cần quyền đọc/lưu thư viện Ảnh để chọn ảnh mẫu (Ghost Overlay) và lưu ảnh chụp."
+        LSSupportsOpeningDocumentsInPlace: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personal.camguidelut
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        ENABLE_TESTABILITY: YES
+
+  CamGuideLUTTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/CamGuideLUTTests
+    info:
+      path: Config/GeneratedTestInfo.plist
+      properties:
+        CFBundlePackageType: BNDL
+    dependencies:
+      - target: CamGuideLUT
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.personal.camguidelut.tests
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/CamGuideLUT.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/CamGuideLUT"
+
+schemes:
+  CamGuideLUT:
+    build:
+      targets:
+        CamGuideLUT: all
+        CamGuideLUTTests: [test]
+    test:
+      targets:
+        - CamGuideLUTTests

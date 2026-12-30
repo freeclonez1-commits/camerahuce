@@ -1,0 +1,19 @@
+# Xcode / XcodeGen generated artifacts
+*.xcodeproj
+*.xcworkspace
+xcuserdata/
+DerivedData/
+build/
+Payload/
+*.ipa
+*.dSYM.zip
+*.dSYM
+Config/GeneratedInfo.plist
+Config/GeneratedTestInfo.plist
+
+# macOS / Windows / Python
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.superpowers/
