@@ -93,25 +93,50 @@ final class LUTEngine: @unchecked Sendable {
             let w = targetRect.width
             let h = targetRect.height
 
-            // Top sky gradient (deep blue -> soft horizon cyan/warmth)
+            // Studio photographic reference card (Leica LUX / Kino swatch style):
+            // 1. Golden-blue twilight sky gradient
             let skyColors = [
-                UIColor(red: 0.18, green: 0.46, blue: 0.82, alpha: 1.0).cgColor,
-                UIColor(red: 0.72, green: 0.86, blue: 0.94, alpha: 1.0).cgColor
+                UIColor(red: 0.14, green: 0.38, blue: 0.78, alpha: 1.0).cgColor,
+                UIColor(red: 0.48, green: 0.72, blue: 0.88, alpha: 1.0).cgColor,
+                UIColor(red: 0.95, green: 0.80, blue: 0.64, alpha: 1.0).cgColor
             ] as CFArray
-            if let skyGrad = CGGradient(colorsSpace: srgbColorSpace, colors: skyColors, locations: [0.0, 1.0]) {
-                cg.drawLinearGradient(skyGrad, start: .zero, end: CGPoint(x: 0, y: h * 0.55), options: [])
+            if let skyGrad = CGGradient(colorsSpace: srgbColorSpace, colors: skyColors, locations: [0.0, 0.58, 1.0]) {
+                cg.drawLinearGradient(skyGrad, start: .zero, end: CGPoint(x: 0, y: h * 0.54), options: [])
             }
 
-            // Bottom cafe/foliage ground
-            cg.setFillColor(UIColor(red: 0.16, green: 0.24, blue: 0.17, alpha: 1.0).cgColor)
-            cg.fill(CGRect(x: 0, y: h * 0.55, width: w * 0.5, height: h * 0.45))
+            // 2. Mid-ground deep foliage & warm espresso wood panels
+            cg.setFillColor(UIColor(red: 0.13, green: 0.25, blue: 0.17, alpha: 1.0).cgColor)
+            cg.fill(CGRect(x: 0, y: h * 0.54, width: w * 0.50, height: h * 0.34))
 
-            cg.setFillColor(UIColor(red: 0.34, green: 0.20, blue: 0.13, alpha: 1.0).cgColor)
-            cg.fill(CGRect(x: w * 0.5, y: h * 0.55, width: w * 0.5, height: h * 0.45))
+            cg.setFillColor(UIColor(red: 0.39, green: 0.22, blue: 0.14, alpha: 1.0).cgColor)
+            cg.fill(CGRect(x: w * 0.50, y: h * 0.54, width: w * 0.50, height: h * 0.34))
 
-            // Center warm portrait skin-tone circle highlight
-            cg.setFillColor(UIColor(red: 0.91, green: 0.72, blue: 0.60, alpha: 1.0).cgColor)
-            cg.fillEllipse(in: CGRect(x: w * 0.28, y: h * 0.28, width: w * 0.44, height: h * 0.44))
+            // 3. Soft shaded portrait skin-tone sphere (shows highlight roll-off & skin warmth)
+            let sphereSize = min(w, h) * 0.46
+            let sphereRect = CGRect(x: (w - sphereSize) * 0.5, y: h * 0.24, width: sphereSize, height: sphereSize)
+            cg.saveGState()
+            cg.addEllipse(in: sphereRect)
+            cg.clip()
+            let skinColors = [
+                UIColor(red: 0.97, green: 0.83, blue: 0.72, alpha: 1.0).cgColor,
+                UIColor(red: 0.84, green: 0.61, blue: 0.49, alpha: 1.0).cgColor,
+                UIColor(red: 0.48, green: 0.30, blue: 0.24, alpha: 1.0).cgColor
+            ] as CFArray
+            if let skinGrad = CGGradient(colorsSpace: srgbColorSpace, colors: skinColors, locations: [0.0, 0.52, 1.0]) {
+                let center = CGPoint(x: sphereRect.midX - sphereSize * 0.16, y: sphereRect.midY - sphereSize * 0.18)
+                cg.drawRadialGradient(skinGrad, startCenter: center, startRadius: 1, endCenter: CGPoint(x: sphereRect.midX, y: sphereRect.midY), endRadius: sphereSize * 0.62, options: [.drawsAfterEndLocation])
+            }
+            cg.restoreGState()
+
+            // 4. Bottom 5-step neutral grey exposure strip (black point -> white point)
+            let rampH = h * 0.12
+            let rampY = h - rampH
+            let steps: [CGFloat] = [0.06, 0.25, 0.50, 0.76, 0.94]
+            let stepW = w / CGFloat(steps.count)
+            for (idx, lum) in steps.enumerated() {
+                cg.setFillColor(UIColor(red: lum, green: lum, blue: lum, alpha: 1.0).cgColor)
+                cg.fill(CGRect(x: CGFloat(idx) * stepW, y: rampY, width: stepW + 0.5, height: rampH))
+            }
         }
 
         let ci = CIImage(image: uiImage) ?? CIImage(color: .gray).cropped(to: targetRect)

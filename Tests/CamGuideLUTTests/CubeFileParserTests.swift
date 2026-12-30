@@ -57,12 +57,13 @@ final class CubeFileParserTests: XCTestCase {
     }
 
     func testBuiltInLUTGeneratorProducesAllNineSpecPresetsWithinValidColorBounds() {
-        XCTAssertEqual(BuiltInLUTGenerator.presets.count, 9)
+        XCTAssertEqual(BuiltInLUTGenerator.presets.count, 13)
         let names = BuiltInLUTGenerator.presets.map(\.name)
         XCTAssertEqual(names, [
             "Gốc", "Kodak Gold", "Fuji Classic", "Tokyo Clean",
             "Warm Foodie", "Velvia Landscape", "Cinema Teal & Orange",
-            "Moody Cafe", "Mono Film B&W"
+            "Moody Cafe", "Mono Film B&W",
+            "Kodak Portra 400", "CineStill 800T", "Classic Neg", "Leica Mono HC"
         ])
         XCTAssertNil(BuiltInLUTGenerator.cubeData(for: "original"))
         for preset in BuiltInLUTGenerator.presets where !preset.isIdentity {

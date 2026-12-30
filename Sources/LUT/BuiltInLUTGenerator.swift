@@ -2,15 +2,19 @@ import Foundation
 
 enum BuiltInLUTGenerator {
     static let presets: [LUTPreset] = [
-        LUTPreset(id: "original", name: "Gốc", subtitle: "Tự nhiên iPhone", isIdentity: true, isCustom: false),
-        LUTPreset(id: "kodak_gold", name: "Kodak Gold", subtitle: "Ấm nắng hoài cổ", isIdentity: false, isCustom: false),
-        LUTPreset(id: "fuji_classic", name: "Fuji Classic", subtitle: "Phim Nhật trầm", isIdentity: false, isCustom: false),
-        LUTPreset(id: "tokyo_clean", name: "Tokyo Clean", subtitle: "Trong trẻo sáng mịn", isIdentity: false, isCustom: false),
-        LUTPreset(id: "warm_foodie", name: "Warm Foodie", subtitle: "Đồ ăn & quán cafe", isIdentity: false, isCustom: false),
-        LUTPreset(id: "velvia_landscape", name: "Velvia Landscape", subtitle: "Phong cảnh tươi rực", isIdentity: false, isCustom: false),
-        LUTPreset(id: "cinema_teal_orange", name: "Cinema Teal & Orange", subtitle: "Điện ảnh hiện đại", isIdentity: false, isCustom: false),
-        LUTPreset(id: "moody_cafe", name: "Moody Cafe", subtitle: "Nâu trầm dịu sáng", isIdentity: false, isCustom: false),
-        LUTPreset(id: "mono_film_bw", name: "Mono Film B&W", subtitle: "Đen trắng Ilford", isIdentity: false, isCustom: false)
+        LUTPreset(id: "original", name: "Gốc", subtitle: "RAW · Tự nhiên", isIdentity: true, isCustom: false),
+        LUTPreset(id: "kodak_gold", name: "Kodak Gold", subtitle: "200 · Ấm nắng", isIdentity: false, isCustom: false),
+        LUTPreset(id: "fuji_classic", name: "Fuji Classic", subtitle: "CHROME · Phim Nhật", isIdentity: false, isCustom: false),
+        LUTPreset(id: "tokyo_clean", name: "Tokyo Clean", subtitle: "AIRY · Trong trẻo", isIdentity: false, isCustom: false),
+        LUTPreset(id: "warm_foodie", name: "Warm Foodie", subtitle: "AMBER · Đồ ăn", isIdentity: false, isCustom: false),
+        LUTPreset(id: "velvia_landscape", name: "Velvia Landscape", subtitle: "50 · Rực rỡ", isIdentity: false, isCustom: false),
+        LUTPreset(id: "cinema_teal_orange", name: "Cinema Teal & Orange", subtitle: "2383 · Điện ảnh", isIdentity: false, isCustom: false),
+        LUTPreset(id: "moody_cafe", name: "Moody Cafe", subtitle: "MATTE · Nâu trầm", isIdentity: false, isCustom: false),
+        LUTPreset(id: "mono_film_bw", name: "Mono Film B&W", subtitle: "HP5 · Đen trắng", isIdentity: false, isCustom: false),
+        LUTPreset(id: "kodak_portra_400", name: "Kodak Portra 400", subtitle: "400 · Da mịn tự nhiên", isIdentity: false, isCustom: false),
+        LUTPreset(id: "cinestill_800t", name: "CineStill 800T", subtitle: "800T · Phố đêm điện ảnh", isIdentity: false, isCustom: false),
+        LUTPreset(id: "fuji_classic_neg", name: "Classic Neg", subtitle: "NEG · Đường phố tương phản", isIdentity: false, isCustom: false),
+        LUTPreset(id: "leica_mono_hc", name: "Leica Mono HC", subtitle: "MONO · Tương phản cao", isIdentity: false, isCustom: false)
     ]
 
     static func cubeData(for presetID: String, dimension: Int = 33) -> LUTCubeData? {
@@ -134,6 +138,38 @@ enum BuiltInLUTGenerator {
             let panLuma = clamp01(0.33 * r + 0.55 * g + 0.12 * b)
             let silver = 0.015 + sCurve(panLuma, strength: 0.38) * 0.975
             return (silver, silver, silver)
+
+        case "kodak_portra_400":
+            // Iconic creamy portrait skin tones, gentle rolled-off highlights, soft lifted toe
+            let lr = pow(clamp01(r), 0.95)
+            let lg = pow(clamp01(g), 0.95)
+            let lb = pow(clamp01(b), 0.97)
+            var cr = 0.018 + sCurve(lr, strength: 0.14) * 0.962 + 0.024 * highlightWeight
+            var cg = 0.016 + sCurve(lg, strength: 0.14) * 0.958 + 0.010 * highlightWeight
+            var cb = 0.020 + sCurve(lb, strength: 0.12) * 0.935 + 0.012 * shadowWeight - 0.014 * highlightWeight
+            (cr, cg, cb) = adjustSaturation(r: cr, g: cg, b: cb, factor: 0.96)
+            return (cr, cg, cb)
+
+        case "cinestill_800t":
+            // Tungsten-balanced cinema night stock: cool cyan/blue shadows, warm amber-red halation glow
+            let cr = sCurve(r, strength: 0.30) - 0.032 * shadowWeight + 0.060 * highlightWeight
+            let cg = sCurve(g, strength: 0.28) + 0.018 * shadowWeight + 0.008 * highlightWeight
+            let cb = sCurve(b, strength: 0.30) + 0.072 * shadowWeight - 0.026 * highlightWeight
+            return adjustSaturation(r: cr, g: cg, b: cb, factor: 1.06)
+
+        case "fuji_classic_neg":
+            // Punchy street negative: hard shadows with cool green-cyan cast, warm amber-red highlights
+            let cr = sCurve(r, strength: 0.40) - 0.024 * shadowWeight + 0.032 * highlightWeight
+            let cg = sCurve(g, strength: 0.36) + 0.022 * shadowWeight - 0.006 * highlightWeight
+            let cb = sCurve(b, strength: 0.34) + 0.026 * shadowWeight - 0.030 * highlightWeight
+            return adjustSaturation(r: cr, g: cg, b: cb, factor: 0.92)
+
+        case "leica_mono_hc":
+            // Deep Leica Monochrom micro-contrast silver curve with crisp blacks and gleaming whites
+            let ortho = clamp01(0.30 * r + 0.59 * g + 0.11 * b)
+            let contrast = sCurve(ortho, strength: 0.62)
+            let crushed = max(0.0, (contrast - 0.025) / 0.95)
+            return (crushed, crushed, crushed)
 
         default:
             return (r, g, b)

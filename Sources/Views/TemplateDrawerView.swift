@@ -2,116 +2,171 @@ import SwiftUI
 import PhotosUI
 import UIKit
 
+// MARK: - Right-Edge Frosted Optical Tool Rail (No rotated UISlider)
+
 struct FloatingTemplateControlsView: View {
     @Binding var opacity: Double
     @Binding var isMirrored: Bool
     @Binding var spiralQuarterTurns: Int
     let supportsCornerRotation: Bool
+    var isOverlayHidden: Binding<Bool> = .constant(false)
+    var isComparingOriginal: Binding<Bool> = .constant(false)
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
+            // Quick hide/show guide
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) {
+                    isOverlayHidden.wrappedValue.toggle()
+                }
+            } label: {
+                Image(systemName: isOverlayHidden.wrappedValue ? "eye.slash" : "eye")
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(isOverlayHidden.wrappedValue ? .black : .white)
+                    .frame(width: 34, height: 34)
+                    .background(isOverlayHidden.wrappedValue ? CameraTheme.accent : Color.black.opacity(0.46))
+                    .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(isOverlayHidden.wrappedValue ? CameraTheme.accent : CameraTheme.hairlineBorder, lineWidth: 0.5)
+                    )
+            }
+            .buttonStyle(.plain)
+
+            // Mirror / Flip pose horizontally
             Button {
                 isMirrored.toggle()
             } label: {
                 Image(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(isMirrored ? CameraTheme.gold : .white)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(isMirrored ? .black : .white)
                     .frame(width: 34, height: 34)
-                    .background(Color.black.opacity(0.55))
+                    .background(isMirrored ? CameraTheme.accent : Color.black.opacity(0.46))
                     .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(isMirrored ? CameraTheme.accent : CameraTheme.hairlineBorder, lineWidth: 0.5)
+                    )
             }
+            .buttonStyle(.plain)
 
+            // 4-Corner rotation for spiral / golden triangle
             if supportsCornerRotation {
                 Button {
                     spiralQuarterTurns = (spiralQuarterTurns + 1) % 4
                 } label: {
                     Image(systemName: "rotate.right")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(CameraTheme.gold)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(CameraTheme.accent)
                         .frame(width: 34, height: 34)
-                        .background(Color.black.opacity(0.55))
+                        .background(Color.black.opacity(0.46))
                         .clipShape(Circle())
+                        .overlay(
+                            Circle()
+                                .strokeBorder(CameraTheme.hairlineBorder, lineWidth: 0.5)
+                        )
                 }
+                .buttonStyle(.plain)
             }
 
-            VStack(spacing: 6) {
-                Image(systemName: "circle.lefthalf.filled")
-                    .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.8))
-
-                Slider(value: $opacity, in: 0.15...0.85)
-                    .tint(CameraTheme.gold)
-                    .frame(width: 88)
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: 30, height: 94)
-
-                Text("\(Int((opacity * 100).rounded()))%")
-                    .font(.system(size: 9, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(.white.opacity(0.8))
-            }
-            .padding(.vertical, 8)
-            .background(Color.black.opacity(0.55))
-            .clipShape(Capsule())
+            // Hold-to-Compare Original (bypasses LUT while pressed)
+            Image(systemName: "circle.lefthalf.filled")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(isComparingOriginal.wrappedValue ? .black : .white)
+                .frame(width: 34, height: 34)
+                .background(isComparingOriginal.wrappedValue ? CameraTheme.accent : Color.black.opacity(0.46))
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(isComparingOriginal.wrappedValue ? CameraTheme.accent : CameraTheme.hairlineBorder, lineWidth: 0.5)
+                )
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { _ in
+                            if !isComparingOriginal.wrappedValue {
+                                isComparingOriginal.wrappedValue = true
+                            }
+                        }
+                        .onEnded { _ in
+                            isComparingOriginal.wrappedValue = false
+                        }
+                )
         }
     }
 }
+
+// MARK: - SOVS2 / Ulike-Inspired Visual Pose & Composition Tray
 
 struct TemplateDrawerView: View {
     @Binding var selectedCategory: TemplateCategory
     @Binding var selectedTemplate: CompositionTemplate?
     @Binding var ghostImage: UIImage?
+    @Binding var templateOpacity: Double
     let onSelectTemplate: (CompositionTemplate?) -> Void
 
     @State private var pickedPhotoItem: PhotosPickerItem?
 
     var body: some View {
         VStack(spacing: 10) {
+            // Precision engraved tick dial for overlay opacity
+            PrecisionTickSliderView(
+                value: $templateOpacity,
+                range: 0.15...0.85,
+                label: "ĐỘ MỜ KHUNG",
+                displayValue: "\(Int((templateOpacity * 100).rounded()))%",
+                isDisabled: selectedTemplate == nil
+            )
+            .padding(.horizontal, 16)
+
+            // Clean Apple Camera-style underlined category bar (no bulky pill boxes)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
+                HStack(spacing: 18) {
                     ForEach(TemplateCategory.allCases) { category in
                         let isSelected = (selectedCategory == category)
                         Button {
-                            selectedCategory = category
-                        } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: category.iconName)
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text(category.title)
-                                    .font(.system(size: 12, weight: .semibold))
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                selectedCategory = category
                             }
-                            .foregroundColor(isSelected ? .black : .white.opacity(0.85))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(
-                                Capsule()
-                                    .fill(isSelected ? CameraTheme.gold : Color.white.opacity(0.12))
-                            )
+                        } label: {
+                            VStack(spacing: 5) {
+                                Text(category.title)
+                                    .font(.system(size: 12, weight: isSelected ? .semibold : .medium))
+                                    .foregroundColor(isSelected ? CameraTheme.accent : .white.opacity(0.62))
+                                    .lineLimit(1)
+
+                                Rectangle()
+                                    .fill(isSelected ? CameraTheme.accent : Color.clear)
+                                    .frame(height: 1.5)
+                            }
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 16)
             }
 
             if selectedCategory == .ghost {
                 ghostControlsRow
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 9) {
                         offCard
 
                         ForEach(TemplateCatalog.templates(in: selectedCategory)) { item in
-                            templateCard(item)
+                            templatePreviewCard(item)
                         }
                     }
                     .padding(.horizontal, 14)
                 }
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 11)
         .background(CameraTheme.panelBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+        )
         .onChange(of: pickedPhotoItem) { newItem in
             guard let newItem else { return }
             Task {
@@ -133,60 +188,79 @@ struct TemplateDrawerView: View {
         return Button {
             onSelectTemplate(nil)
         } label: {
-            VStack(spacing: 6) {
-                Image(systemName: "eye.slash")
-                    .font(.system(size: 18, weight: .medium))
-                Text("Tắt khung")
-                    .font(.system(size: 11, weight: .medium))
+            VStack(spacing: 5) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(isOff ? 0.14 : 0.06))
+                        .frame(width: 52, height: 64)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(isOff ? CameraTheme.accent : Color.white.opacity(0.14), lineWidth: isOff ? 1.4 : 0.5)
+                        )
+
+                    Image(systemName: "eye.slash")
+                        .font(.system(size: 16, weight: .light))
+                        .foregroundColor(isOff ? CameraTheme.accent : .white.opacity(0.65))
+                }
+
+                Text("Tắt")
+                    .font(.system(size: 10, weight: isOff ? .semibold : .regular))
+                    .foregroundColor(isOff ? CameraTheme.accent : .white.opacity(0.68))
                     .lineLimit(1)
             }
-            .foregroundColor(isOff ? CameraTheme.gold : .white.opacity(0.75))
-            .frame(width: 78, height: 64)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(isOff ? 0.16 : 0.07))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isOff ? CameraTheme.gold : Color.clear, lineWidth: 1.4)
-            )
+            .frame(width: 56)
         }
         .buttonStyle(.plain)
     }
 
-    private func templateCard(_ item: CompositionTemplate) -> some View {
+    // Mini 3:4 vector preview card (modeled on SOVS2 / Ulike)
+    private func templatePreviewCard(_ item: CompositionTemplate) -> some View {
         let isActive = (selectedTemplate?.id == item.id)
         return Button {
             onSelectTemplate(item)
         } label: {
             VStack(spacing: 5) {
-                Image(systemName: item.iconName)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(isActive ? CameraTheme.gold : .white)
+                ZStack(alignment: .topTrailing) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color(white: 0.12))
+
+                    TemplateOverlayView(
+                        template: item,
+                        ghostImage: nil,
+                        opacity: 1.0,
+                        isMirrored: false,
+                        spiralQuarterTurns: 0,
+                        isThumbnail: true
+                    )
+                    .padding(4)
+
+                    if let badge = item.badgeText {
+                        Text(badge)
+                            .font(.system(size: 8, weight: .bold))
+                            .monospacedDigit()
+                            .foregroundColor(isActive ? .black : CameraTheme.accent)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule()
+                                    .fill(isActive ? CameraTheme.accent : Color.black.opacity(0.68))
+                            )
+                            .padding(3)
+                    }
+                }
+                .frame(width: 54, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(isActive ? CameraTheme.accent : Color.white.opacity(0.14), lineWidth: isActive ? 1.5 : 0.5)
+                )
 
                 Text(item.title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(isActive ? CameraTheme.gold : .white.opacity(0.88))
+                    .font(.system(size: 9.5, weight: isActive ? .semibold : .regular))
+                    .foregroundColor(isActive ? CameraTheme.accent : .white.opacity(0.78))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-
-                if let pitch = item.targetPitch {
-                    Text(pitch.label)
-                        .font(.system(size: 9, weight: .semibold, design: .rounded))
-                        .foregroundColor(CameraTheme.emerald)
-                        .lineLimit(1)
-                }
+                    .frame(width: 66)
             }
-            .padding(.horizontal, 6)
-            .frame(width: 96, height: 64)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(isActive ? 0.18 : 0.08))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(isActive ? CameraTheme.gold : Color.white.opacity(0.12), lineWidth: isActive ? 1.5 : 0.8)
-            )
         }
         .buttonStyle(.plain)
     }
@@ -197,27 +271,41 @@ struct TemplateDrawerView: View {
                 offCard
 
                 PhotosPicker(selection: $pickedPhotoItem, matching: .images) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "plus.rectangle.on.rectangle")
-                            .font(.system(size: 18, weight: .semibold))
+                    HStack(spacing: 10) {
+                        if let img = ghostImage {
+                            Image(uiImage: img)
+                                .resizable()
+                                .scaledToFill()
+                                .frame(width: 44, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(CameraTheme.accent.opacity(0.7), lineWidth: 1)
+                                )
+                        } else {
+                            Image(systemName: "photo.on.rectangle.angled")
+                                .font(.system(size: 18, weight: .light))
+                                .foregroundColor(CameraTheme.accent)
+                        }
+
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(ghostImage == nil ? "Chọn ảnh mẫu từ máy" : "Đổi ảnh mẫu khác")
+                            Text(ghostImage == nil ? "Chọn ảnh mẫu" : "Đổi ảnh mẫu")
                                 .font(.system(size: 12, weight: .semibold))
-                            Text("Phủ mờ lên camera để căn góc giống hệt")
+                                .foregroundColor(.white)
+                            Text("Phủ mờ lên khung ngắm để căn góc")
                                 .font(.system(size: 10))
-                                .foregroundColor(.white.opacity(0.65))
+                                .foregroundColor(.white.opacity(0.55))
                         }
                     }
-                    .foregroundColor(CameraTheme.gold)
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 12)
                     .frame(height: 64)
                     .background(
-                        RoundedRectangle(cornerRadius: 12)
-                            .fill(Color.white.opacity(0.10))
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Color.white.opacity(0.08))
                     )
                     .overlay(
-                        RoundedRectangle(cornerRadius: 12)
-                            .strokeBorder(CameraTheme.gold.opacity(0.6), lineWidth: 1.1)
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(CameraTheme.accent.opacity(0.55), lineWidth: 0.7)
                     )
                 }
 
@@ -227,12 +315,12 @@ struct TemplateDrawerView: View {
                             onSelectTemplate(ghostTpl)
                         }
                     } label: {
-                        Text("Bật bóng")
+                        Text("Bật mẫu")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.black)
-                            .padding(.horizontal, 10)
+                            .padding(.horizontal, 12)
                             .frame(height: 64)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(CameraTheme.gold))
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(CameraTheme.accent))
                     }
                     .buttonStyle(.plain)
 
@@ -245,14 +333,18 @@ struct TemplateDrawerView: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: "trash")
-                                .font(.system(size: 15, weight: .semibold))
+                                .font(.system(size: 14, weight: .medium))
                             Text("Xóa ảnh mẫu")
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 9.5, weight: .medium))
                         }
                         .foregroundColor(.red.opacity(0.9))
                         .padding(.horizontal, 10)
                         .frame(height: 64)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.08)))
+                        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.white.opacity(0.07)))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(Color.red.opacity(0.32), lineWidth: 0.5)
+                        )
                     }
                     .buttonStyle(.plain)
                 }

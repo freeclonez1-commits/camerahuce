@@ -6,6 +6,9 @@ DerivedData/
 build/
 Payload/
 *.ipa
+Installers/
+CAI_LEN_IPHONE.bat
+*.log
 *.dSYM.zip
 *.dSYM
 Config/GeneratedInfo.plist

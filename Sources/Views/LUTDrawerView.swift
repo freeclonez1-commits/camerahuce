@@ -2,6 +2,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 import UIKit
 
+// MARK: - Leica LUX / Kino-Inspired Filmstrip LUT Drawer
+
 struct LUTDrawerView: View {
     @ObservedObject var lutStore: CustomLUTStore
     @Binding var selectedLUTID: String
@@ -26,29 +28,21 @@ struct LUTDrawerView: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 10) {
-                Text("Độ đậm màu")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundColor(.white.opacity(0.75))
-
-                Slider(value: $intensity, in: 0.0...1.0)
-                    .tint(CameraTheme.gold)
-                    .disabled(selectedLUTID == "original")
-                    .onChange(of: intensity) { _ in
-                        onLUTChanged()
-                    }
-
-                Text("\(Int((intensity * 100).rounded()))%")
-                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundColor(CameraTheme.gold)
-                    .frame(width: 40, alignment: .trailing)
-            }
+        VStack(spacing: 12) {
+            PrecisionTickSliderView(
+                value: $intensity,
+                range: 0.0...1.0,
+                label: "CƯỜNG ĐỘ FILM",
+                displayValue: "\(Int((intensity * 100).rounded()))%",
+                isDisabled: selectedLUTID == "original",
+                onChanged: {
+                    onLUTChanged()
+                }
+            )
             .padding(.horizontal, 16)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     ForEach(lutStore.allPresets) { preset in
                         lutCard(preset)
                     }
@@ -58,9 +52,13 @@ struct LUTDrawerView: View {
                 .padding(.horizontal, 14)
             }
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
         .background(CameraTheme.panelBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.5)
+        )
         .onAppear {
             refreshMissingThumbnailsAsync()
         }
@@ -106,38 +104,46 @@ struct LUTDrawerView: View {
         }
     }
 
+    private func filmStockCode(for preset: LUTPreset) -> String {
+        if preset.isCustom { return "CUBE" }
+        return preset.subtitle.components(separatedBy: " · ").first ?? ""
+    }
+
     private func lutCard(_ preset: LUTPreset) -> some View {
         let isSelected = (selectedLUTID == preset.id)
         return Button {
             selectedLUTID = preset.id
             onLUTChanged()
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 ZStack {
                     if let thumb = thumbnails[preset.id] {
                         Image(uiImage: thumb)
                             .resizable()
                             .scaledToFill()
                     } else {
-                        LinearGradient(
-                            colors: [.blue.opacity(0.6), .orange.opacity(0.6)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
+                        Color(white: 0.14)
                     }
                 }
-                .frame(width: 58, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(width: 60, height: 48)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 8)
-                        .strokeBorder(isSelected ? CameraTheme.gold : Color.white.opacity(0.18), lineWidth: isSelected ? 2.0 : 0.8)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(isSelected ? CameraTheme.accent : Color.white.opacity(0.16), lineWidth: isSelected ? 1.7 : 0.5)
                 )
 
                 Text(preset.name)
-                    .font(.system(size: 10, weight: isSelected ? .bold : .medium))
-                    .foregroundColor(isSelected ? CameraTheme.gold : .white.opacity(0.9))
+                    .font(.system(size: 10, weight: isSelected ? .semibold : .regular))
+                    .foregroundColor(isSelected ? CameraTheme.accent : .white.opacity(0.88))
                     .lineLimit(1)
                     .frame(width: 68)
+
+                Text(filmStockCode(for: preset))
+                    .font(.system(size: 8, weight: .semibold))
+                    .monospacedDigit()
+                    .tracking(0.6)
+                    .foregroundColor(isSelected ? CameraTheme.accent.opacity(0.85) : .white.opacity(0.45))
+                    .lineLimit(1)
             }
         }
         .buttonStyle(.plain)
@@ -171,30 +177,35 @@ struct LUTDrawerView: View {
                 isImportingCube = true
             }
         } label: {
-            VStack(spacing: 5) {
+            VStack(spacing: 4) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(Color.white.opacity(0.10))
-                        .frame(width: 58, height: 44)
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(Color.white.opacity(0.07))
+                        .frame(width: 60, height: 48)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 8)
-                                .strokeBorder(CameraTheme.gold.opacity(0.7), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(CameraTheme.accent.opacity(0.55), style: StrokeStyle(lineWidth: 0.9, dash: [3.5, 3]))
                         )
 
                     if isProcessingImport {
                         ProgressView()
-                            .tint(CameraTheme.gold)
+                            .tint(CameraTheme.accent)
                     } else {
                         Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundColor(CameraTheme.gold)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(CameraTheme.accent)
                     }
                 }
 
-                Text(isProcessingImport ? "Đang nạp..." : "+ Nhập .cube")
+                Text(isProcessingImport ? "Đang nạp" : "Nhập .cube")
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(CameraTheme.gold)
+                    .foregroundColor(CameraTheme.accent)
                     .lineLimit(1)
+
+                Text("3D LUT")
+                    .font(.system(size: 8, weight: .semibold))
+                    .tracking(0.6)
+                    .foregroundColor(.white.opacity(0.45))
             }
         }
         .buttonStyle(.plain)
@@ -214,7 +225,7 @@ struct LUTDrawerView: View {
         let cube = lutStore.cubeData(for: preset.id)
         let engine = lutEngine
         let rendered = await Task.detached(priority: .utility) {
-            engine.renderThumbnail(for: cube, intensity: 1.0, size: CGSize(width: 96, height: 72))
+            engine.renderThumbnail(for: cube, intensity: 1.0, size: CGSize(width: 96, height: 76))
         }.value
         if let rendered {
             thumbnails[preset.id] = rendered

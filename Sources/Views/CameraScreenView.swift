@@ -20,9 +20,11 @@ struct CameraScreenView: View {
     @State private var selectedCategory: TemplateCategory = .portrait
     @State private var selectedTemplate: CompositionTemplate? = TemplateCatalog.templates(in: .portrait).first
     @State private var ghostImage: UIImage?
-    @State private var templateOpacity: Double = 0.58
+    @State private var templateOpacity: Double = 0.56
     @State private var isTemplateMirrored: Bool = false
     @State private var spiralQuarterTurns: Int = 0
+    @State private var isOverlayTemporarilyHidden: Bool = false
+    @State private var isComparingOriginalLUT: Bool = false
 
     @State private var selectedLUTID: String = "kodak_gold"
     @State private var activeTipText: String?
@@ -31,7 +33,9 @@ struct CameraScreenView: View {
     @State private var focusReticlePoint: CGPoint?
     @State private var focusDismissTask: Task<Void, Never>?
     @State private var isAdjustingEV: Bool = false
+    @State private var evDragStartBias: Float = 0.0
 
+    @State private var flipButtonRotation: Double = 0
     @State private var showQuickSettings = false
     @State private var showRecentPhotoSheet = false
 
@@ -41,8 +45,8 @@ struct CameraScreenView: View {
 
             VStack(spacing: 0) {
                 topBar
-                    .padding(.horizontal, 12)
-                    .padding(.top, 6)
+                    .padding(.horizontal, 14)
+                    .padding(.top, 4)
                     .padding(.bottom, 8)
 
                 Spacer(minLength: 0)
@@ -53,7 +57,8 @@ struct CameraScreenView: View {
 
                 bottomControls
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 10)
+                    .padding(.top, 8)
+                    .padding(.bottom, 8)
             }
         }
         .onAppear {
@@ -86,9 +91,16 @@ struct CameraScreenView: View {
         .onChange(of: settings.hapticsEnabled) { enabled in
             motionService.hapticsEnabled = enabled
         }
+        .onChange(of: isComparingOriginalLUT) { comparing in
+            if comparing {
+                cameraService.updateLiveLUT(cube: nil, intensity: 0.0)
+            } else {
+                pushActiveLUTToCamera()
+            }
+        }
         .sheet(isPresented: $showQuickSettings) {
             quickSettingsSheet
-                .presentationDetents([.height(270)])
+                .presentationDetents([.height(260)])
                 .preferredColorScheme(.dark)
         }
         .sheet(isPresented: $showRecentPhotoSheet) {
@@ -107,28 +119,47 @@ struct CameraScreenView: View {
         }
     }
 
-    // MARK: - Top Bar
+    // MARK: - Top Control Strip (Apple iOS Camera HIG)
 
     private var topBar: some View {
         HStack(spacing: 8) {
+            // Flash (turns solid #FFD60A with black icon when active)
             Button(action: cycleFlashMode) {
                 Image(systemName: flashIconName)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(cameraService.flashMode == .off ? .white : CameraTheme.gold)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundColor(cameraService.flashMode == .off ? .white : .black)
                     .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.11))
+                    .background(cameraService.flashMode == .off ? CameraTheme.controlFill : CameraTheme.accent)
                     .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(cameraService.flashMode == .off ? CameraTheme.hairlineBorder : CameraTheme.accent, lineWidth: 0.5)
+                    )
             }
+            .buttonStyle(.plain)
 
-            Button(action: cycleAspectRatio) {
-                Text(settings.selectedAspectRatio.rawValue)
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 9)
-                    .frame(height: 32)
-                    .background(Color.white.opacity(0.11))
-                    .clipShape(Capsule())
+            // Timer
+            Button(action: cycleTimer) {
+                HStack(spacing: 3) {
+                    Image(systemName: "timer")
+                        .font(.system(size: 13.5, weight: .semibold))
+                    if cameraService.timerSeconds > 0 {
+                        Text("\(cameraService.timerSeconds)s")
+                            .font(.system(size: 11, weight: .bold))
+                            .monospacedDigit()
+                    }
+                }
+                .foregroundColor(cameraService.timerSeconds > 0 ? .black : .white)
+                .padding(.horizontal, cameraService.timerSeconds > 0 ? 8 : 0)
+                .frame(minWidth: 34, minHeight: 34)
+                .background(cameraService.timerSeconds > 0 ? CameraTheme.accent : CameraTheme.controlFill)
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(cameraService.timerSeconds > 0 ? CameraTheme.accent : CameraTheme.hairlineBorder, lineWidth: 0.5)
+                )
             }
+            .buttonStyle(.plain)
 
             Spacer(minLength: 2)
 
@@ -145,36 +176,47 @@ struct CameraScreenView: View {
 
             Spacer(minLength: 2)
 
-            Button(action: cycleTimer) {
-                HStack(spacing: 2) {
-                    Image(systemName: "timer")
-                        .font(.system(size: 14, weight: .semibold))
-                    if cameraService.timerSeconds > 0 {
-                        Text("\(cameraService.timerSeconds)s")
-                            .font(.system(size: 11, weight: .bold, design: .rounded))
-                    }
-                }
-                .foregroundColor(cameraService.timerSeconds > 0 ? CameraTheme.gold : .white)
-                .padding(.horizontal, cameraService.timerSeconds > 0 ? 7 : 0)
-                .frame(minWidth: 34, minHeight: 34)
-                .background(Color.white.opacity(0.11))
-                .clipShape(Capsule())
+            // Aspect Ratio Badge
+            Button(action: cycleAspectRatio) {
+                Text(settings.selectedAspectRatio.rawValue)
+                    .font(.system(size: 11, weight: .bold))
+                    .monospacedDigit()
+                    .foregroundColor(settings.selectedAspectRatio == .fourThree ? .white : CameraTheme.accent)
+                    .padding(.horizontal, 9)
+                    .frame(height: 30)
+                    .background(CameraTheme.controlFill)
+                    .clipShape(Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(
+                                settings.selectedAspectRatio == .fourThree ? CameraTheme.hairlineBorder : CameraTheme.accent.opacity(0.75),
+                                lineWidth: settings.selectedAspectRatio == .fourThree ? 0.5 : 0.9
+                            )
+                    )
             }
+            .buttonStyle(.plain)
 
+            // Quick Pro Settings
             Button {
                 showQuickSettings = true
             } label: {
-                Image(systemName: "gearshape.fill")
-                    .font(.system(size: 15, weight: .semibold))
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.white)
                     .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.11))
+                    .background(CameraTheme.controlFill)
                     .clipShape(Circle())
+                    .overlay(
+                        Circle()
+                            .strokeBorder(CameraTheme.hairlineBorder, lineWidth: 0.5)
+                    )
             }
+            .buttonStyle(.plain)
         }
+        .frame(height: 40)
     }
 
-    // MARK: - Center Viewport
+    // MARK: - Center Optical Viewfinder
 
     private var centerViewport: some View {
         GeometryReader { geo in
@@ -196,13 +238,15 @@ struct CameraScreenView: View {
                             }
                         )
 
-                        TemplateOverlayView(
-                            template: selectedTemplate,
-                            ghostImage: ghostImage,
-                            opacity: templateOpacity,
-                            isMirrored: isTemplateMirrored,
-                            spiralQuarterTurns: spiralQuarterTurns
-                        )
+                        if !isOverlayTemporarilyHidden {
+                            TemplateOverlayView(
+                                template: selectedTemplate,
+                                ghostImage: ghostImage,
+                                opacity: templateOpacity,
+                                isMirrored: isTemplateMirrored,
+                                spiralQuarterTurns: spiralQuarterTurns
+                            )
+                        }
 
                         if motionService.reading.isFlatlayMode {
                             FlatlayCrosshairView(reading: motionService.reading)
@@ -218,32 +262,53 @@ struct CameraScreenView: View {
                             focusAndEVOverlay(at: focusPt, viewportSize: viewportSize)
                         }
 
-                        if let selectedTemplate,
-                           (selectedTemplate.kind != .ghostImage || ghostImage != nil) {
-                            HStack {
-                                Spacer()
-                                FloatingTemplateControlsView(
-                                    opacity: $templateOpacity,
-                                    isMirrored: $isTemplateMirrored,
-                                    spiralQuarterTurns: $spiralQuarterTurns,
-                                    supportsCornerRotation: selectedTemplate.supportsCornerRotation
-                                )
-                                .padding(.trailing, 10)
-                            }
+                        // Subtle optical corner L-brackets (replaces neon green border)
+                        ViewfinderCornerBracketsView(isAligned: motionService.reading.isFullyAligned)
+
+                        // Right-edge frosted tool rail
+                        HStack {
+                            Spacer()
+                            FloatingTemplateControlsView(
+                                opacity: $templateOpacity,
+                                isMirrored: $isTemplateMirrored,
+                                spiralQuarterTurns: $spiralQuarterTurns,
+                                supportsCornerRotation: selectedTemplate?.supportsCornerRotation ?? false,
+                                isOverlayHidden: $isOverlayTemporarilyHidden,
+                                isComparingOriginal: $isComparingOriginalLUT
+                            )
+                            .padding(.trailing, 10)
                         }
 
                         VStack {
+                            HStack {
+                                if isComparingOriginalLUT {
+                                    Text("GỐC · BEFORE")
+                                        .font(.system(size: 10, weight: .bold))
+                                        .tracking(0.8)
+                                        .foregroundColor(.black)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(CameraTheme.accent))
+                                        .padding(.leading, 12)
+                                        .padding(.top, 10)
+                                }
+                                Spacer()
+                            }
+
                             if let tip = activeTipText {
                                 Text(tip)
-                                    .font(.system(size: 12, weight: .medium))
-                                    .foregroundColor(.white)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.95))
                                     .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(Color.black.opacity(0.68))
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 7)
+                                    .background(Color.black.opacity(0.58))
                                     .clipShape(Capsule())
-                                    .padding(.top, 12)
-                                    .padding(.horizontal, 20)
+                                    .overlay(
+                                        Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                                    )
+                                    .padding(.top, isComparingOriginalLUT ? 4 : 10)
+                                    .padding(.horizontal, 24)
                                     .transition(.opacity.combined(with: .move(edge: .top)))
                             }
 
@@ -257,95 +322,112 @@ struct CameraScreenView: View {
 
                         if cameraService.countdownRemaining > 0 {
                             Text("\(cameraService.countdownRemaining)")
-                                .font(.system(size: 76, weight: .bold, design: .rounded))
+                                .font(.system(size: 74, weight: .light))
+                                .monospacedDigit()
                                 .foregroundColor(.white)
                                 .shadow(color: .black.opacity(0.6), radius: 8)
                         }
 
                         if cameraService.shutterFlashActive {
-                            Color.white.opacity(0.75)
+                            Color.white.opacity(0.72)
                                 .allowsHitTesting(false)
                         }
                     }
                     .frame(width: viewportSize.width, height: viewportSize.height)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(
-                                motionService.reading.isFullyAligned
-                                    ? CameraTheme.emerald.opacity(0.65)
-                                    : Color.white.opacity(0.12),
-                                lineWidth: motionService.reading.isFullyAligned ? 1.8 : 0.8
-                            )
-                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
+    // Authentic Apple Camera Optical Lens Selector
     private var lensSelectorRow: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 4) {
             ForEach(cameraService.availableLenses) { lens in
                 let isCurrent = isLensActive(lens)
+                let inactiveLabel = lens.label.replacingOccurrences(of: "x", with: "")
+                let activeLabel = String(format: "%.1f×", cameraService.currentDisplayZoom).replacingOccurrences(of: ".0×", with: "×")
+
                 Button {
                     cameraService.selectLens(lens)
                 } label: {
-                    Text(isCurrent ? String(format: "%.1fx", cameraService.currentDisplayZoom).replacingOccurrences(of: ".0x", with: "x") : lens.label)
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundColor(isCurrent ? CameraTheme.gold : .white)
-                        .frame(width: 36, height: 36)
-                        .background(Color.black.opacity(isCurrent ? 0.72 : 0.45))
+                    Text(isCurrent ? activeLabel : inactiveLabel)
+                        .font(.system(size: isCurrent ? 11.5 : 10.5, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundColor(isCurrent ? CameraTheme.accent : .white)
+                        .frame(width: isCurrent ? 34 : 28, height: isCurrent ? 34 : 28)
+                        .background(Color.black.opacity(isCurrent ? 0.72 : 0.0))
                         .clipShape(Circle())
-                        .overlay(
-                            Circle()
-                                .strokeBorder(isCurrent ? CameraTheme.gold : Color.white.opacity(0.2), lineWidth: 1.0)
-                        )
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(4)
-        .background(Color.black.opacity(0.35))
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .background(Color.black.opacity(0.45))
         .clipShape(Capsule())
+        .overlay(
+            Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+        )
     }
 
+    // Authentic Apple Camera 68x68 Focus Square + Custom Vertical EV Hairline Scrubber
     private func focusAndEVOverlay(at point: CGPoint, viewportSize: CGSize) -> some View {
-        let halfOverlayW: CGFloat = 52
-        let halfOverlayH: CGFloat = 50
-        let centerX = min(max(point.x + 16, halfOverlayW), max(halfOverlayW, viewportSize.width - halfOverlayW))
+        let halfOverlayW: CGFloat = 54
+        let halfOverlayH: CGFloat = 46
+        let centerX = min(max(point.x + 14, halfOverlayW), max(halfOverlayW, viewportSize.width - halfOverlayW))
         let centerY = min(max(point.y, halfOverlayH), max(halfOverlayH, viewportSize.height - halfOverlayH))
 
-        return HStack(spacing: 8) {
-            RoundedRectangle(cornerRadius: 4)
-                .strokeBorder(CameraTheme.gold, lineWidth: 1.6)
-                .frame(width: 62, height: 62)
+        let trackH: CGFloat = 78
+        let normalizedEV = CGFloat((cameraService.exposureBias + 2.0) / 4.0) // 0 bottom (-2), 1 top (+2)
+        let sunY = (0.5 - normalizedEV) * trackH
 
-            VStack(spacing: 4) {
-                Image(systemName: "sun.max.fill")
-                    .font(.system(size: 11))
-                    .foregroundColor(CameraTheme.gold)
+        return HStack(spacing: 10) {
+            // Sharp AF reticle with 4 inner midpoint ticks
+            ZStack {
+                Rectangle()
+                    .strokeBorder(CameraTheme.accent, lineWidth: 1.2)
+                    .frame(width: 68, height: 68)
 
-                Slider(
-                    value: Binding(
-                        get: { Double(cameraService.exposureBias) },
-                        set: { cameraService.setExposureBias(Float($0)) }
-                    ),
-                    in: -2.0...2.0,
-                    onEditingChanged: { editing in
-                        isAdjustingEV = editing
-                        if editing {
-                            focusDismissTask?.cancel()
-                        } else {
-                            scheduleFocusDismiss()
-                        }
-                    }
-                )
-                .tint(CameraTheme.gold)
-                .frame(width: 74)
-                .rotationEffect(.degrees(-90))
-                .frame(width: 24, height: 78)
+                Rectangle().fill(CameraTheme.accent).frame(width: 1.0, height: 5).offset(y: -31)
+                Rectangle().fill(CameraTheme.accent).frame(width: 1.0, height: 5).offset(y: 31)
+                Rectangle().fill(CameraTheme.accent).frame(width: 5, height: 1.0).offset(x: -31)
+                Rectangle().fill(CameraTheme.accent).frame(width: 5, height: 1.0).offset(x: 31)
             }
+            .allowsHitTesting(false)
+
+            // Custom vertical EV exposure hairline + draggable sun icon
+            ZStack {
+                Rectangle()
+                    .fill(CameraTheme.accent.opacity(isAdjustingEV ? 0.85 : 0.45))
+                    .frame(width: 1.0, height: trackH)
+
+                Image(systemName: "sun.max.fill")
+                    .font(.system(size: 13))
+                    .foregroundColor(CameraTheme.accent)
+                    .shadow(color: .black.opacity(0.6), radius: 2)
+                    .background(Color.black.opacity(0.15).clipShape(Circle()))
+                    .offset(y: sunY)
+            }
+            .frame(width: 28, height: trackH + 18)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        if !isAdjustingEV {
+                            isAdjustingEV = true
+                            evDragStartBias = cameraService.exposureBias
+                            focusDismissTask?.cancel()
+                        }
+                        let deltaEV = Float(-gesture.translation.height / trackH) * 4.0
+                        cameraService.setExposureBias(evDragStartBias + deltaEV)
+                    }
+                    .onEnded { _ in
+                        isAdjustingEV = false
+                        scheduleFocusDismiss()
+                    }
+            )
         }
         .position(x: centerX, y: centerY)
     }
@@ -353,16 +435,16 @@ struct CameraScreenView: View {
     private var permissionDeniedCard: some View {
         VStack(spacing: 14) {
             Image(systemName: "camera.fill")
-                .font(.system(size: 38))
-                .foregroundColor(CameraTheme.gold)
+                .font(.system(size: 36, weight: .light))
+                .foregroundColor(CameraTheme.accent)
 
             Text("Chưa cấp quyền Camera")
                 .font(.headline)
                 .foregroundColor(.white)
 
-            Text("Anh vui lòng mở Cài đặt của iPhone và cho phép CamGuide LUT truy cập Camera để ngắm bố cục & màu LUT.")
+            Text("Vui lòng mở Cài đặt iPhone và cho phép CamGuide LUT truy cập Camera để ngắm bố cục và xem màu film trực tiếp.")
                 .font(.subheadline)
-                .foregroundColor(.white.opacity(0.75))
+                .foregroundColor(.white.opacity(0.72))
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 28)
 
@@ -374,15 +456,15 @@ struct CameraScreenView: View {
                 Text("Mở Cài đặt iPhone")
                     .font(.subheadline.weight(.semibold))
                     .foregroundColor(.black)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, 22)
                     .padding(.vertical, 10)
-                    .background(Capsule().fill(CameraTheme.gold))
+                    .background(Capsule().fill(CameraTheme.accent))
             }
         }
         .padding(24)
     }
 
-    // MARK: - Bottom Controls
+    // MARK: - Bottom Camera Deck (Apple Camera Mode Strip + Dual-Ring Shutter)
 
     private var bottomControls: some View {
         VStack(spacing: 10) {
@@ -391,6 +473,7 @@ struct CameraScreenView: View {
                     selectedCategory: $selectedCategory,
                     selectedTemplate: $selectedTemplate,
                     ghostImage: $ghostImage,
+                    templateOpacity: $templateOpacity,
                     onSelectTemplate: { tpl in
                         selectTemplate(tpl)
                     }
@@ -410,56 +493,106 @@ struct CameraScreenView: View {
                     }
                 )
                 .transition(.move(edge: .bottom).combined(with: .opacity))
+            } else {
+                // Ultra-minimal active summary line when trays are collapsed
+                HStack(spacing: 14) {
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            activeDrawer = .templates
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "viewfinder")
+                                .font(.system(size: 10.5))
+                            Text(selectedTemplate?.title ?? "Không khung")
+                                .font(.system(size: 11, weight: .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(.white.opacity(0.68))
+                    }
+                    .buttonStyle(.plain)
+
+                    Circle()
+                        .fill(Color.white.opacity(0.25))
+                        .frame(width: 3, height: 3)
+
+                    Button {
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                            activeDrawer = .luts
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "camera.filters")
+                                .font(.system(size: 10.5))
+                            Text(activeLUTSummaryText)
+                                .font(.system(size: 11, weight: .medium))
+                                .monospacedDigit()
+                                .lineLimit(1)
+                        }
+                        .foregroundColor(.white.opacity(0.68))
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.vertical, 2)
             }
 
-            HStack(spacing: 12) {
-                drawerToggleButton(
-                    title: selectedTemplate?.title ?? "Bố cục",
-                    icon: "viewfinder",
-                    target: .templates,
-                    isHighlighted: selectedTemplate != nil
-                )
+            // Authentic Apple Camera Mode Strip
+            HStack(spacing: 28) {
+                modeBarItem(title: "CHỤP", isActive: activeDrawer == .none) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        activeDrawer = .none
+                    }
+                }
 
-                drawerToggleButton(
-                    title: activeLUTName,
-                    icon: "camera.filters",
-                    target: .luts,
-                    isHighlighted: selectedLUTID != "original"
-                )
+                modeBarItem(title: "BỐ CỤC", isActive: activeDrawer == .templates) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        activeDrawer = (activeDrawer == .templates) ? .none : .templates
+                    }
+                }
+
+                modeBarItem(title: "MÀU FILM", isActive: activeDrawer == .luts) {
+                    withAnimation(.spring(response: 0.24, dampingFraction: 0.86)) {
+                        activeDrawer = (activeDrawer == .luts) ? .none : .luts
+                    }
+                }
             }
+            .padding(.top, 2)
 
+            // Shutter Row
             HStack {
+                // Gallery Squircle Thumbnail
                 Button {
                     if cameraService.lastCapturedImage != nil {
                         showRecentPhotoSheet = true
                     }
                 } label: {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10)
-                            .fill(Color.white.opacity(0.12))
-                            .frame(width: 50, height: 50)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(Color.white.opacity(0.10))
+                            .frame(width: 48, height: 48)
 
                         if let thumb = cameraService.lastCapturedImage {
                             Image(uiImage: thumb)
                                 .resizable()
                                 .scaledToFill()
-                                .frame(width: 50, height: 50)
-                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .frame(width: 48, height: 48)
+                                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                         } else {
                             Image(systemName: "photo")
-                                .font(.system(size: 18))
-                                .foregroundColor(.white.opacity(0.55))
+                                .font(.system(size: 17, weight: .light))
+                                .foregroundColor(.white.opacity(0.5))
                         }
                     }
                     .overlay(
-                        RoundedRectangle(cornerRadius: 10)
-                            .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.8)
                     )
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
 
+                // Authentic Apple Dual-Ring Shutter Button
                 Button {
                     cameraService.triggerCapture(
                         aspectRatio: settings.selectedAspectRatio,
@@ -472,69 +605,60 @@ struct CameraScreenView: View {
                     ZStack {
                         Circle()
                             .strokeBorder(
-                                motionService.reading.isFullyAligned ? CameraTheme.emerald : .white,
-                                lineWidth: 4
+                                motionService.reading.isFullyAligned ? CameraTheme.accent : .white,
+                                lineWidth: 3.5
                             )
                             .frame(width: 74, height: 74)
-                            .shadow(
-                                color: motionService.reading.isFullyAligned ? CameraTheme.emerald.opacity(0.55) : .clear,
-                                radius: 8
-                            )
 
                         Circle()
                             .fill(Color.white)
                             .frame(width: 60, height: 60)
-                            .scaleEffect(cameraService.isCapturing ? 0.88 : 1.0)
+                            .scaleEffect(cameraService.isCapturing ? 0.86 : 1.0)
+                            .animation(.spring(response: 0.18, dampingFraction: 0.72), value: cameraService.isCapturing)
                     }
                 }
                 .buttonStyle(.plain)
 
                 Spacer()
 
+                // Animated Camera Flip Button
                 Button {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.75)) {
+                        flipButtonRotation += 180
+                    }
                     cameraService.toggleCameraPosition()
                 } label: {
-                    Image(systemName: "arrow.triangle.2.circlepath.camera")
-                        .font(.system(size: 20, weight: .semibold))
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundColor(.white)
-                        .frame(width: 50, height: 50)
-                        .background(Color.white.opacity(0.12))
+                        .rotationEffect(.degrees(flipButtonRotation))
+                        .frame(width: 48, height: 48)
+                        .background(Color.white.opacity(0.11))
                         .clipShape(Circle())
+                        .overlay(
+                            Circle()
+                                .strokeBorder(CameraTheme.hairlineBorder, lineWidth: 0.5)
+                        )
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 16)
+            .padding(.top, 2)
         }
     }
 
-    private func drawerToggleButton(
-        title: String,
-        icon: String,
-        target: ActiveBottomDrawer,
-        isHighlighted: Bool
-    ) -> some View {
-        let isOpen = (activeDrawer == target)
-        return Button {
-            withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                activeDrawer = isOpen ? .none : target
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 12, weight: .semibold))
+    private func modeBarItem(title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
                 Text(title)
-                    .font(.system(size: 12, weight: .semibold))
-                    .lineLimit(1)
-                Image(systemName: isOpen ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .tracking(1.0)
+                    .foregroundColor(isActive ? CameraTheme.accent : .white.opacity(0.68))
+
+                Circle()
+                    .fill(isActive ? CameraTheme.accent : Color.clear)
+                    .frame(width: 4, height: 4)
             }
-            .foregroundColor(isOpen ? .black : (isHighlighted ? CameraTheme.gold : .white))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(
-                Capsule()
-                    .fill(isOpen ? CameraTheme.gold : Color.white.opacity(0.12))
-            )
         }
         .buttonStyle(.plain)
     }
@@ -548,11 +672,13 @@ struct CameraScreenView: View {
                 Toggle("Rung nhẹ khi máy vào chuẩn góc", isOn: $settings.hapticsEnabled)
                 Toggle("Âm chụp", isOn: $settings.shutterSoundEnabled)
             }
-            .navigationTitle("Cài đặt nhanh")
+            .tint(CameraTheme.accent)
+            .navigationTitle("Cài đặt Camera")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Xong") { showQuickSettings = false }
+                        .foregroundColor(CameraTheme.accent)
                 }
             }
         }
@@ -608,7 +734,14 @@ struct CameraScreenView: View {
     // MARK: - Helpers
 
     private var activeLUTName: String {
-        lutStore.allPresets.first(where: { $0.id == selectedLUTID })?.name ?? "Màu LUT"
+        lutStore.allPresets.first(where: { $0.id == selectedLUTID })?.name ?? "Màu film"
+    }
+
+    private var activeLUTSummaryText: String {
+        if selectedLUTID == "original" {
+            return "Gốc"
+        }
+        return "\(activeLUTName) \(Int((settings.lutIntensity * 100).rounded()))%"
     }
 
     private var flashIconName: String {
@@ -682,6 +815,7 @@ struct CameraScreenView: View {
 
     private func selectTemplate(_ tpl: CompositionTemplate?) {
         selectedTemplate = tpl
+        isOverlayTemporarilyHidden = false
         motionService.targetPitch = tpl?.targetPitch
         motionService.isPitchLockEnabled = (tpl?.targetPitch != nil)
         if let tip = tpl?.tip {
